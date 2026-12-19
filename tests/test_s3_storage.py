@@ -16,6 +16,7 @@ from app.pipeline.stages import ScenePrepStage
 from app.runtime import Runtime
 from app.schemas import JobRequest, JobState
 from app.storage import S3ObjectStorage, UnsafePathError, create_storage
+from app.storage_smoke import run_storage_smoke_test
 
 from .conftest import make_settings
 
@@ -111,6 +112,14 @@ def test_s3_rejects_unsafe_keys(fake_s3, tmp_path):
     source.write_bytes(b"x")
     with pytest.raises(UnsafePathError):
         storage.put_file("../escape.bin", source)
+
+
+def test_smoke_test_against_s3_backend(fake_s3, tmp_path):
+    storage = S3ObjectStorage(r2_settings(tmp_path))
+    result = run_storage_smoke_test(storage, payload=b"r2-probe")
+    assert result.ok
+    assert result.uploaded and result.verified and result.deleted
+    assert fake_s3.objects == {}, "the probe object must be deleted"
 
 
 def test_local_storage_is_still_the_default(tmp_path):

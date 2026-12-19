@@ -426,6 +426,21 @@ What is persisted to object storage:
 - `jobs/<id>/artifacts/`: `final.mp4`, `thumbnail.jpg`, `lyrics.srt`,
   `metadata.json`, `music.wav`
 
+### R2 connectivity smoke test
+
+After configuring the variables, verify connectivity without touching
+production data:
+
+```bash
+python scripts/r2_smoke.py
+```
+
+It uploads one tiny random probe object under `smoke-tests/<uuid>/probe.bin`,
+downloads it, verifies its SHA-256 and deletes it again (also when the check
+fails). It prints only the key, size, hash and status flags - never access keys
+or secrets - and exits non-zero on failure. There is deliberately **no HTTP
+endpoint** for this.
+
 ---
 
 ## Testing
