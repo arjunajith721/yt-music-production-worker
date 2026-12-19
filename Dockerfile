@@ -69,7 +69,13 @@ USER worker
 EXPOSE 8000
 VOLUME ["/data"]
 
+# SaladCloud's Container Gateway reaches the container over IPv6, so the
+# health check must use the IPv6 loopback. -g disables curl URL globbing for
+# the bracketed address.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
-    CMD curl -fsS "http://127.0.0.1:${PORT}/health" || exit 1
+    CMD curl -g -fsS --max-time 5 "http://[::1]:${PORT:-8000}/health" || exit 1
 
-CMD ["sh", "-c", "exec uvicorn app.main:create_app --factory --host 0.0.0.0 --port ${PORT:-8000}"]
+# Bind the IPv6 wildcard address - the SaladCloud Container Gateway connects
+# over IPv6. Uvicorn/asyncio creates an IPv6-only socket for "::", so use
+# HOST=0.0.0.0 if you need IPv4-only access (e.g. plain local Docker).
+CMD ["sh", "-c", "exec uvicorn app.main:create_app --factory --host \"${HOST:-::}\" --port \"${PORT:-8000}\""]

@@ -4,6 +4,11 @@ from pydantic import ValidationError
 from app.config import Settings
 
 
+def test_default_host_is_ipv6():
+    # SaladCloud's Container Gateway requires IPv6 connectivity.
+    assert Settings(_env_file=None, app_env="test").host == "::"
+
+
 def test_production_requires_api_key(tmp_path):
     with pytest.raises(ValidationError):
         Settings(_env_file=None, app_env="production", data_dir=tmp_path / "data")

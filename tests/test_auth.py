@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
@@ -30,3 +31,18 @@ def test_auth_disabled_without_configured_key(tmp_path):
     app = create_app(make_settings(tmp_path, api_key=""))
     with TestClient(app) as client:
         assert client.get("/gpu").status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("get", "/gpu"),
+        ("get", "/jobs/abc"),
+        ("post", "/jobs/abc/cancel"),
+        ("get", "/jobs/abc/result"),
+        ("get", "/jobs/abc/artifacts/final.mp4"),
+    ],
+)
+def test_every_non_health_endpoint_requires_auth(client, method, path):
+    response = getattr(client, method)(path)
+    assert response.status_code == 401

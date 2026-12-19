@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     log_json: bool = True
     api_key: str = ""
     api_key_header: str = "X-API-Key"
-    host: str = "0.0.0.0"
+    host: str = "::"
     port: int = Field(default=8000, ge=1, le=65535)
 
     # --- storage -----------------------------------------------------------

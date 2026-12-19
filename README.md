@@ -210,6 +210,7 @@ the complete documented list). The most important ones:
 | --- | --- | --- |
 | `APP_ENV` | `development` | `production` requires `API_KEY` |
 | `API_KEY` | – | API key for `/jobs` and `/gpu` (never commit a real key) |
+| `HOST` / `PORT` | `::` / `8000` | Listen address - IPv6 wildcard for SaladCloud |
 | `DATA_DIR` | `./data` | Work dirs, checkpoints, artifacts and model cache |
 | `STORAGE_BACKEND` | `local` | `local` or `s3` |
 | `S3_BUCKET` / `S3_ENDPOINT_URL` / `S3_REGION` | – | S3-compatible storage |
@@ -279,7 +280,8 @@ Typical SaladCloud container group configuration:
 | --- | --- |
 | Image | `ghcr.io/arjunajith721/yt-music-production-worker:latest` |
 | Port | `8000` (HTTP, expose through the container gateway) |
-| Health check | `GET /health` |
+| Bind address | `::` (IPv6 wildcard) - required by the Salad gateway; set `HOST=0.0.0.0` for IPv4-only |
+| Health check | `GET /health` on `http://[::1]:8000/health` |
 | GPU | 1 × NVIDIA GPU (24 GB class recommended; ACE-Step can run with less using offload/quantization) |
 | vCPU / RAM | 4 vCPU / 16 GB RAM minimum for Blender + FFmpeg |
 | Storage | Persistent volume mounted at `/data` (or S3-compatible object storage) |
@@ -290,6 +292,8 @@ Environment for a single-worker deployment:
 APP_ENV=production
 API_KEY=<long random secret>
 DATA_DIR=/data
+HOST=::
+PORT=8000
 WORKER_MODE=embedded
 MOCK_MODE=false
 ACE_STEP_MODEL_ID=<verified ACE-Step checkpoint>
@@ -299,6 +303,15 @@ HF_HOME=/data/huggingface
 
 Notes:
 
+- **IPv6 / Container Gateway:** SaladCloud's Container Gateway connects to the
+  container over IPv6. The server therefore binds `::` (`HOST=::`) and the
+  Docker health check probes `http://[::1]:8000/health`. Uvicorn/asyncio
+  creates an IPv6-only socket for `::`, so IPv4 clients are not served by this
+  default: use `HOST=0.0.0.0` if you need IPv4-only access (for example plain
+  local Docker without IPv6). A `503` from the gateway usually means nothing is
+  listening on the IPv6 address or the health check is failing - check
+  `docker logs` for `Uvicorn running on http://[::]:8000` and the health
+  endpoint.
 - The container runs as UID 1000 (`worker`). Make sure the mounted volume is
   writable by that user, or run the container as root / chown the volume.
 - With `REDIS_URL` set, you can run the API and one or more worker containers
