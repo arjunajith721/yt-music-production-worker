@@ -56,7 +56,7 @@ def main() -> None:
     if "all" in targets or "video" in targets:
         wanted.append(("video", args.model_id or settings.wan_model_id))
 
-    cache_dir = settings.effective_models_dir / "huggingface"
+    cache_dir = settings.effective_hf_home
     cache_dir.mkdir(parents=True, exist_ok=True)
     for kind, model_id in wanted:
         if not model_id:

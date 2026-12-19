@@ -150,14 +150,27 @@ class S3ObjectStorage(ObjectStorage):
 
     def __init__(self, settings: Settings) -> None:
         import boto3  # imported lazily: only needed for this backend
+        from botocore.config import Config as BotoConfig
 
         self.bucket = settings.s3_bucket
+        self.endpoint_url = settings.s3_endpoint_url.rstrip("/") or None
+        self.region = settings.s3_region or None
         self._client = boto3.client(
             "s3",
-            endpoint_url=settings.s3_endpoint_url or None,
-            region_name=settings.s3_region or None,
+            endpoint_url=self.endpoint_url,
+            region_name=self.region,
             aws_access_key_id=settings.s3_access_key_id or None,
             aws_secret_access_key=settings.s3_secret_access_key or None,
+            config=BotoConfig(
+                signature_version="s3v4",
+                retries={"max_attempts": 5, "mode": "standard"},
+                connect_timeout=10,
+                read_timeout=120,
+            ),
+        )
+        logger.info(
+            "S3-compatible object storage configured",
+            extra={"bucket": self.bucket, "endpoint": self.endpoint_url or "aws-s3", "region": self.region},
         )
 
     def put_file(self, key: str, source: Path) -> str:

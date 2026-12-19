@@ -67,6 +67,7 @@ class Settings(BaseSettings):
     ffmpeg_bin: str = "ffmpeg"
     ffprobe_bin: str = "ffprobe"
     models_dir: Path | None = None
+    hf_home: Path | None = None
     allow_local_asset_paths: bool = False
     allow_private_asset_hosts: bool = False
     max_asset_bytes: int = Field(default=2 * 1024**3, ge=1024)
@@ -92,10 +93,10 @@ class Settings(BaseSettings):
     model_licenses_accepted: bool = False
     commercial_use_allowed: bool = False
 
-    @field_validator("models_dir", mode="before")
+    @field_validator("models_dir", "hf_home", mode="before")
     @classmethod
-    def _empty_models_dir(cls, value):
-        # An empty MODELS_DIR= line in .env means "use the default".
+    def _empty_optional_path(cls, value):
+        # An empty MODELS_DIR= / HF_HOME= line in .env means "use the default".
         if value is None or (isinstance(value, str) and not value.strip()):
             return None
         return value
@@ -104,16 +105,35 @@ class Settings(BaseSettings):
     def _validate_combinations(self) -> Settings:
         if self.app_env == "production" and not self.api_key:
             raise ValueError("API_KEY must be set when APP_ENV=production")
-        if self.storage_backend == "s3" and not self.s3_bucket:
-            raise ValueError("S3_BUCKET must be set when STORAGE_BACKEND=s3")
-        if self.storage_backend == "s3" and not self.s3_region:
-            raise ValueError("S3_REGION must be set when STORAGE_BACKEND=s3")
+        if self.storage_backend == "s3":
+            missing: list[str] = []
+            if not self.s3_bucket:
+                missing.append("S3_BUCKET")
+            if not self.s3_region:
+                missing.append("S3_REGION (use 'auto' for Cloudflare R2)")
+            if self.s3_endpoint_url:
+                if not self.s3_endpoint_url.startswith(("http://", "https://")):
+                    raise ValueError("S3_ENDPOINT_URL must be an http(s) URL")
+                # A custom endpoint (R2, MinIO, ...) cannot use an instance role.
+                if not self.s3_access_key_id:
+                    missing.append("S3_ACCESS_KEY_ID")
+                if not self.s3_secret_access_key:
+                    missing.append("S3_SECRET_ACCESS_KEY")
+            if missing:
+                raise ValueError(
+                    "STORAGE_BACKEND=s3 is missing required configuration: " + ", ".join(missing)
+                )
         return self
 
     # --- derived paths -----------------------------------------------------
     @property
     def effective_models_dir(self) -> Path:
         return self.models_dir if self.models_dir is not None else self.data_dir / "models"
+
+    @property
+    def effective_hf_home(self) -> Path:
+        """Persistent Hugging Face cache used for runtime model downloads."""
+        return self.hf_home if self.hf_home is not None else self.effective_models_dir / "huggingface"
 
     @property
     def objects_dir(self) -> Path:

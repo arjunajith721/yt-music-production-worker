@@ -212,8 +212,11 @@ the complete documented list). The most important ones:
 | `API_KEY` | – | API key for `/jobs` and `/gpu` (never commit a real key) |
 | `HOST` / `PORT` | `::` / `8000` | Listen address - IPv6 wildcard for SaladCloud |
 | `DATA_DIR` | `./data` | Work dirs, checkpoints, artifacts and model cache |
-| `STORAGE_BACKEND` | `local` | `local` or `s3` |
-| `S3_BUCKET` / `S3_ENDPOINT_URL` / `S3_REGION` | – | S3-compatible storage |
+| `STORAGE_BACKEND` | `local` | `local` or `s3` (S3-compatible; R2 supported) |
+| `S3_BUCKET` | – | Bucket name (required for `s3`) |
+| `S3_ENDPOINT_URL` | – | Custom endpoint, e.g. `https://<ACCOUNT_ID>.r2.cloudflarestorage.com` |
+| `S3_REGION` | `us-east-1` | Use `auto` for Cloudflare R2 |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | – | Credentials (required with a custom endpoint) |
 | `REDIS_URL` | – | Empty = in-process queue; set for a shared queue |
 | `WORKER_MODE` | `embedded` | `embedded`, `standalone`, `disabled` |
 | `WORKER_CONCURRENCY` | `1` | Keep at 1 on one GPU |
@@ -229,6 +232,7 @@ the complete documented list). The most important ones:
 | `ALLOW_WAN` | `true` | Refuse `use_wan` jobs when false |
 | `BLENDER_BIN` / `FFMPEG_BIN` | `blender` / `ffmpeg` | Executables |
 | `MODELS_DIR` | `$DATA_DIR/models` | Persistent weight cache |
+| `HF_HOME` | `$MODELS_DIR/huggingface` | Hugging Face cache for runtime model downloads |
 | `MAX_ASSET_BYTES` | 2 GiB | Per-asset download limit |
 | `MODEL_LICENSES_ACCEPTED` / `COMMERCIAL_USE_ALLOWED` | `false` | Monetization gate |
 
@@ -238,10 +242,14 @@ the complete documented list). The most important ones:
 
 No model weights are baked into the Docker image. They are downloaded at
 runtime (first use or explicitly) and cached under `MODELS_DIR`, which should be
-persistent storage so restarts don't re-download tens of GB.
+persistent storage so restarts don't re-download tens of GB. Set `HF_HOME` to
+control the Hugging Face cache separately (default
+`$MODELS_DIR/huggingface`); both must point at a persistent volume - an S3/R2
+bucket is **not** suitable as a Hugging Face cache because it needs random
+file access.
 
 ```bash
-# download into $MODELS_DIR/huggingface (requires --yes after reading licenses)
+# download into $HF_HOME (requires --yes after reading licenses)
 python scripts/download_models.py --model all --yes
 ```
 
@@ -296,9 +304,17 @@ HOST=::
 PORT=8000
 WORKER_MODE=embedded
 MOCK_MODE=false
+MODELS_DIR=/data/models
+HF_HOME=/data/huggingface
+# Optional: Cloudflare R2 (or any S3-compatible storage)
+STORAGE_BACKEND=s3
+S3_BUCKET=<r2 bucket>
+S3_ENDPOINT_URL=https://<ACCOUNT_ID>.r2.cloudflarestorage.com
+S3_REGION=auto
+S3_ACCESS_KEY_ID=<from an R2 API token>
+S3_SECRET_ACCESS_KEY=<from an R2 API token>
 ACE_STEP_MODEL_ID=<verified ACE-Step checkpoint>
 WAN_MODEL_ID=<verified Wan 2.2 checkpoint>   # only if use_wan is needed
-HF_HOME=/data/huggingface
 ```
 
 Notes:
@@ -371,6 +387,45 @@ With `STORAGE_BACKEND=s3`, `objects/` lives in the bucket and the scratch
 directory stays on local disk. Checkpoints and per-shot outputs are mirrored to
 object storage, so a worker restart on a fresh disk can resume.
 
+### Cloudflare R2 (or any S3-compatible store)
+
+Set these in the container environment (SaladCloud container group → Environment
+variables). Never commit real credentials.
+
+| Variable | R2 value | Meaning |
+| --- | --- | --- |
+| `STORAGE_BACKEND` | `s3` | Enables the S3-compatible backend |
+| `S3_BUCKET` | your bucket | Destination bucket |
+| `S3_ENDPOINT_URL` | `https://<ACCOUNT_ID>.r2.cloudflarestorage.com` | R2 S3 endpoint |
+| `S3_REGION` | `auto` | R2 requires `auto` |
+| `S3_ACCESS_KEY_ID` | token key id | R2 API token access key |
+| `S3_SECRET_ACCESS_KEY` | token secret | R2 API token secret |
+| `DATA_DIR` | `/data` | Local scratch, checkpoints and model cache |
+| `MODELS_DIR` / `HF_HOME` | `/data/models` / `/data/huggingface` | Persistent weight cache |
+
+Setup:
+
+1. Cloudflare dashboard → **R2** → create a bucket.
+2. **Manage R2 API Tokens** → create a token with **Object Read & Write**
+   (scope it to that bucket).
+3. Note the Access Key ID, Secret Access Key and your Account ID.
+4. Add the variables above to the SaladCloud container group and restart it.
+5. `GET /health` should now report `"storage_backend": "s3"`. The queue remains
+   `memory` unless you also set `REDIS_URL`.
+
+Startup validation refuses to boot with a clear error when
+`STORAGE_BACKEND=s3` is missing `S3_BUCKET`/`S3_REGION`, or when a custom
+`S3_ENDPOINT_URL` is configured without `S3_ACCESS_KEY_ID` and
+`S3_SECRET_ACCESS_KEY`.
+
+What is persisted to object storage:
+
+- `jobs/<id>/checkpoint.json` after every stage and every rendered shot
+- `jobs/<id>/work/`: input assets, `music.wav`, lyrics, `scene.json`,
+  `scene.blend` (Blender project), shot clips and the optional Wan intro
+- `jobs/<id>/artifacts/`: `final.mp4`, `thumbnail.jpg`, `lyrics.srt`,
+  `metadata.json`, `music.wav`
+
 ---
 
 ## Testing
@@ -380,11 +435,11 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-The suite uses `MOCK_MODE`, an in-memory queue and local storage; no GPU, Redis
-or Blender is required. It covers the health endpoint, auth, job lifecycle,
+The suite uses `MOCK_MODE`, an in-memory queue and local storage; no GPU, Redis,
+R2 or Blender is required. It covers the health endpoint, auth, job lifecycle,
 validation, safe paths, SSRF checks, storage, GPU slot exclusivity, lyrics/SRT,
-checkpoints, an end-to-end mock pipeline and checkpoint resume after a shot
-failure.
+checkpoints, an end-to-end mock pipeline, checkpoint resume after a shot failure
+and the S3-compatible backend (fake R2 client, including pipeline uploads).
 
 ```bash
 ruff check app tests scripts blender

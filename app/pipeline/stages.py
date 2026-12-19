@@ -84,6 +84,10 @@ class DownloadStage(Stage):
         downloaded = await download_job_assets(
             ctx.request.assets, ctx.settings, assets_dir
         )
+        # Persist the input assets too, so a resumed job can restore them from
+        # object storage instead of silently rendering without a character.
+        for asset in downloaded:
+            await ctx.persist(f"assets/{asset.path.name}", asset.path)
         manifest = [
             {
                 "kind": asset.kind,
@@ -187,7 +191,13 @@ class ScenePrepStage(Stage):
         assets: dict[str, str] = {}
         if assets_manifest_path and assets_manifest_path.is_file():
             for entry in _load_json(assets_manifest_path).get("assets", []):
-                assets.setdefault(entry["kind"], entry["path"])
+                relative = entry["path"]
+                local = ctx.path(*relative.split("/"))
+                restored = await ctx.ensure_local(f"assets/{Path(relative).name}", local)
+                if restored is None:
+                    logger.warning("input asset missing and not checkpointed", extra={"asset": relative})
+                    continue
+                assets.setdefault(entry["kind"], relative)
 
         width, height = resolution_size(request.resolution)
         seed = request.seed if request.seed is not None else random.SystemRandom().randrange(0, 2**32)
