@@ -2,14 +2,17 @@
 # actually runs the heavy model stages. Model weights are NEVER downloaded
 # here: they are fetched at runtime and cached in persistent storage.
 #
-# Install with the CUDA wheel index matching your driver, e.g.:
-#   pip install -r requirements-gpu.txt --extra-index-url https://download.pytorch.org/whl/cu124
-torch>=2.3
-torchaudio>=2.3
-diffusers>=0.31
-transformers>=4.44
-accelerate>=0.33
+# RTX 5090 (Blackwell) needs CUDA 12.8 wheels. ACE-Step 1.5 pins its own torch
+# (2.10.0+cu128 on Linux x86_64 at the time of writing) - prefer installing
+# ACE-Step in its own environment and pointing ACE_STEP_COMMAND at it.
+# For the worker's own GPU helpers:
+#   pip install -r requirements-gpu.txt --extra-index-url https://download.pytorch.org/whl/cu128
+torch>=2.7
+torchaudio>=2.7
+diffusers>=0.37
+transformers>=4.51,<4.58
+accelerate>=1.12
 safetensors>=0.4
 huggingface-hub>=0.24
-soundfile>=0.12
+soundfile>=0.13
 numpy>=1.26,<3.0

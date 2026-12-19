@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shlex
 import sys
+import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,7 +14,7 @@ from typing import Any
 
 from ..config import Settings
 from ..logging_setup import get_logger
-from .media import CommandError, run_command
+from .media import CommandError, run_command, sha256_file
 from .mock_media import write_wav
 
 logger = get_logger(__name__)
@@ -120,9 +122,10 @@ class ACEStepMusicGenerator(MusicGenerator):
         env = {
             **os.environ,
             "MODELS_DIR": str(models_dir),
-            "HF_HOME": os.environ.get("HF_HOME", str(models_dir / "huggingface")),
+            "HF_HOME": str(self.settings.effective_hf_home),
         }
         log_path = request.output.parent / "ace_step.log"
+        started = time.monotonic()
         try:
             await run_command(
                 command,
@@ -134,21 +137,32 @@ class ACEStepMusicGenerator(MusicGenerator):
             raise MusicGenerationError(
                 f"ACE-Step generation failed: {exc}\n{exc.log_tail}\nFull log: {log_path}"
             ) from exc
+        wall_seconds = round(time.monotonic() - started, 2)
         if not request.output.is_file() or request.output.stat().st_size < 1024:
             raise MusicGenerationError(
                 f"ACE-Step produced no usable audio at {request.output}. See {log_path}."
             )
-        return MusicResult(
-            path=request.output,
-            backend=self.backend,
-            mock=False,
-            metadata={
-                "backend": self.backend,
-                "mock": False,
-                "model": self.settings.ace_step_model_id or None,
-                "duration_seconds": request.duration,
-            },
-        )
+
+        metadata: dict[str, Any] = {
+            "backend": self.backend,
+            "mock": False,
+            "model": self.settings.ace_step_model_id or None,
+            "duration_seconds": request.duration,
+            "command_seconds": wall_seconds,
+            "sha256": sha256_file(request.output),
+            "size_bytes": request.output.stat().st_size,
+        }
+        # The wrapper records model variant, inference settings, sample rate,
+        # generation time and peak VRAM in a sidecar next to the WAV.
+        sidecar = request.output.with_suffix(request.output.suffix + ".meta.json")
+        if sidecar.is_file():
+            try:
+                metadata.update(json.loads(sidecar.read_text(encoding="utf-8")))
+            except (OSError, json.JSONDecodeError):
+                logger.warning("could not read ACE-Step metadata sidecar", extra={"path": str(sidecar)})
+        metadata["backend"] = self.backend
+        metadata["mock"] = False
+        return MusicResult(path=request.output, backend=self.backend, mock=False, metadata=metadata)
 
 
 def create_music_generator(settings: Settings, mock: bool) -> MusicGenerator:

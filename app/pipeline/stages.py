@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import math
 import mimetypes
@@ -17,7 +18,7 @@ from .assets import download_job_assets
 from .base import Stage, StageContext, StageError
 from .blender_runner import BlenderError, BlenderRunner
 from .lyrics import build_srt, resolve_lyrics
-from .media import CommandError, FFmpeg
+from .media import CommandError, FFmpeg, sha256_file
 from .mock_media import write_png
 from .music import MusicGenerationError, MusicRequest, create_music_generator
 from .video import VideoGenerationError, VideoRequest, create_video_generator
@@ -146,6 +147,8 @@ class MusicStage(Stage):
 
         if not result.path.is_file() or result.path.stat().st_size < 1024:
             raise StageError("music generation produced no usable audio", retryable=False)
+        if result.path.read_bytes()[:4] != b"RIFF":
+            raise StageError("music generation did not produce a WAV file", retryable=False)
 
         duration = float(request.duration_seconds)
         ffmpeg = FFmpeg(ctx.settings.ffmpeg_bin, ctx.settings.ffprobe_bin)
@@ -154,16 +157,38 @@ class MusicStage(Stage):
             if probed and probed > 1:
                 duration = probed
 
+        # Compressed preview for quick listening / YouTube upload metadata.
+        mp3_path = ctx.path("music", "music.mp3")
+        mp3_created = False
+        if ffmpeg.available:
+            try:
+                await ffmpeg.transcode_mp3(
+                    result.path, mp3_path, log_path=ctx.path("logs", "ffmpeg_mp3.log")
+                )
+            except CommandError as exc:
+                raise StageError(f"MP3 preview generation failed: {exc}", retryable=True) from exc
+            if not mp3_path.is_file() or mp3_path.stat().st_size == 0:
+                raise StageError("MP3 preview generation produced no file", retryable=True)
+            mp3_created = True
+
         metadata = {
             **result.metadata,
+            "prompt": build_music_prompt(request),
             "duration_seconds": duration,
             "language": request.language,
             "genre": request.genre,
             "lyrics_source": lyrics.source,
             "instrumental": lyrics.instrumental,
+            "lyrics_sha256": hashlib.sha256(lyrics.text.encode("utf-8")).hexdigest(),
+            "wav_sha256": sha256_file(result.path),
+            "wav_size_bytes": result.path.stat().st_size,
+            "mp3_preview": mp3_created,
+            "mp3_sha256": sha256_file(mp3_path) if mp3_created else None,
         }
         meta_path = _write_json(ctx.path("music_meta.json"), metadata)
         await ctx.persist("music.wav", result.path)
+        if mp3_created:
+            await ctx.persist("music.mp3", mp3_path)
         await ctx.persist("music_meta.json", meta_path)
         await ctx.progress(42, f"Music ready ({duration:.1f}s, {result.backend})")
 
@@ -511,6 +536,10 @@ class AssembleStage(Stage):
         music_meta_path = await ctx.ensure_local("music_meta.json", ctx.path("music_meta.json"))
         if music_meta_path and music_meta_path.is_file():
             metadata["music"] = _load_json(music_meta_path)
+            artifacts_paths.append(music_meta_path)
+        music_mp3_path = await ctx.ensure_local("music.mp3", ctx.path("music", "music.mp3"))
+        if music_mp3_path is not None:
+            artifacts_paths.append(music_mp3_path)
         metadata_path = _write_json(output_dir / "metadata.json", metadata)
         artifacts_paths.append(metadata_path)
 

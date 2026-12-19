@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -77,6 +78,15 @@ def executable_exists(binary: str) -> bool:
     if candidate.is_file():
         return True
     return shutil.which(binary) is not None
+
+
+def sha256_file(path: Path, chunk_size: int = 1 << 20) -> str:
+    """Streaming SHA-256 of a file (safe for large audio/video)."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(chunk_size), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 class FFmpeg:
@@ -184,5 +194,26 @@ class FFmpeg:
                 "-frames:v", "1", "-q:v", "3", str(output),
             ],
             timeout=120,
+        )
+        return output
+
+    async def transcode_mp3(
+        self,
+        source: Path,
+        output: Path,
+        *,
+        bitrate: str = "192k",
+        log_path: Path | None = None,
+    ) -> Path:
+        """Create a compressed MP3 preview of the generated track."""
+        output.parent.mkdir(parents=True, exist_ok=True)
+        await run_command(
+            [
+                self.ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error",
+                "-i", str(source), "-vn", "-codec:a", "libmp3lame", "-b:a", bitrate,
+                str(output),
+            ],
+            timeout=900,
+            log_path=log_path,
         )
         return output

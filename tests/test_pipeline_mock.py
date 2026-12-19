@@ -1,4 +1,5 @@
 import json
+import shutil
 
 from app.runtime import Runtime
 from app.schemas import JobRequest, JobState
@@ -43,6 +44,16 @@ async def test_mock_pipeline_end_to_end(settings):
         music_artifact = next(a for a in record.artifacts if a.name == "music.wav")
         music_path = runtime.storage.local_path(music_artifact.key)
         assert music_path.read_bytes()[:4] == b"RIFF"
+
+        # generation metadata includes hashes and is honest about mock output
+        assert "music_meta.json" in names
+        meta_artifact = next(a for a in record.artifacts if a.name == "music_meta.json")
+        music_meta = json.loads(runtime.storage.local_path(meta_artifact.key).read_text(encoding="utf-8"))
+        assert music_meta["mock"] is True
+        assert music_meta["wav_sha256"] and music_meta["prompt"]
+        if shutil.which("ffmpeg"):
+            assert "music.mp3" in names
+            assert music_meta["mp3_sha256"]
 
         # checkpoints capture every completed stage
         checkpoint_path = settings.jobs_work_dir / created.id / "checkpoint.json"

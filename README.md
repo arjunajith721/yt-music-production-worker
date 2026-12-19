@@ -254,10 +254,15 @@ python scripts/download_models.py --model all --yes
 ```
 
 - **ACE-Step 1.5** – `scripts/ace_step_generate.py` uses the official inference
-  API (`acestep.handler.AceStepHandler`, `acestep.inference.generate_music`).
-  Install ACE-Step from its repository in the worker environment. The
-  `ACE_STEP_*` environment variables select checkpoints, backend, device and
-  optional CPU offload / quantization for smaller GPUs.
+  API (`acestep.handler.AceStepHandler`, `acestep.llm_inference.LLMHandler`,
+  `acestep.inference.generate_music`). Official repositories are
+  [`ACE-Step/Ace-Step1.5`](https://huggingface.co/ACE-Step/Ace-Step1.5) (main
+  bundle) and the `ACE-Step/acestep-v15-xl-*` variants - all declare the MIT
+  license. The wrapper records model/variant, inference settings, sample rate,
+  generation time and peak VRAM in a metadata sidecar; the worker adds SHA-256
+  hashes and creates a 192 kbps MP3 preview. See the
+  [ACE-Step production runbook](docs/ACE_STEP_PRODUCTION.md) for the RTX 5090
+  model plan, download commands and storage estimates.
 - **Wan 2.2** – `scripts/wan_generate.py` loads the checkpoint through
   Hugging Face `diffusers`. Set `WAN_MODEL_ID` to a diffusers-format Wan 2.2
   checkpoint.
