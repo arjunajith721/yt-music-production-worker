@@ -107,6 +107,7 @@ class Artifact(BaseModel):
     key: str
     size_bytes: int = 0
     content_type: str = "application/octet-stream"
+    sha256: str | None = None
     mock: bool = False
     url: str | None = None
 

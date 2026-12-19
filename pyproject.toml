@@ -16,6 +16,7 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "ASYNC", "RUF"]
+allowed-confusables = ["–", "—"]
 ignore = [
     "ASYNC109", # queue API intentionally takes a timeout
     "ASYNC240", # blocking file system setup only happens at startup

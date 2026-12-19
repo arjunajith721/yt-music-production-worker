@@ -36,3 +36,13 @@ def test_srt_distributes_lines():
 
 def test_srt_empty_without_lyrics():
     assert build_srt("", 30) == ""
+
+
+def test_srt_uses_timed_section_headers():
+    lyrics = "[INTRO – 0:00–0:15]\nla la\n\n[VERSE – 0:15–0:45]\nline one\nline two\n"
+    srt = build_srt(lyrics, 45)
+    blocks = [block for block in srt.split("\n\n") if block.strip()]
+    assert len(blocks) == 3
+    assert blocks[0].splitlines()[1].startswith("00:00:00,000")
+    assert blocks[1].splitlines()[1].startswith("00:00:15,000")
+    assert blocks[2].splitlines()[1].startswith("00:00:30,000")

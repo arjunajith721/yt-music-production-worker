@@ -217,3 +217,26 @@ class FFmpeg:
             log_path=log_path,
         )
         return output
+
+    async def upscale_to_4k(
+        self,
+        source: Path,
+        output: Path,
+        *,
+        preset: str = "medium",
+        threads: int | None = None,
+        log_path: Path | None = None,
+    ) -> Path:
+        """Lanczos upscale to 3840x2160 (cheaper than native 4K rendering)."""
+        output.parent.mkdir(parents=True, exist_ok=True)
+        args = [
+            self.ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error",
+            "-i", str(source),
+            "-vf", "scale=3840:2160:flags=lanczos",
+            "-c:v", "libx264", "-preset", preset, "-crf", "18", "-pix_fmt", "yuv420p",
+        ]
+        if threads:
+            args += ["-threads", str(threads)]
+        args += ["-c:a", "copy", "-movflags", "+faststart", str(output)]
+        await run_command(args, timeout=7200, log_path=log_path)
+        return output

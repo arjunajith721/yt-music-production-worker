@@ -79,6 +79,7 @@ class Settings(BaseSettings):
     blender_render_engine: str = "BLENDER_EEVEE_NEXT"
     render_samples: int = Field(default=32, ge=1, le=512)
     max_shots: int = Field(default=60, ge=1, le=240)
+    upscale_final_to_4k: bool = False
 
     # --- model adapters ----------------------------------------------------
     ace_step_model_id: str = ""

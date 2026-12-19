@@ -156,6 +156,12 @@ class MusicStage(Stage):
             probed = await ffmpeg.probe_duration(result.path)
             if probed and probed > 1:
                 duration = probed
+                if probed < float(request.duration_seconds) - 2.0:
+                    raise StageError(
+                        f"ACE-Step produced {probed:.1f}s of audio but {request.duration_seconds}s was "
+                        "requested; refusing to silently shorten the track",
+                        retryable=True,
+                    )
 
         # Compressed preview for quick listening / YouTube upload metadata.
         mp3_path = ctx.path("music", "music.mp3")
@@ -472,6 +478,7 @@ class AssembleStage(Stage):
         thumbnail_path = output_dir / "thumbnail.jpg"
         artifacts_paths: list[Path] = []
         assembled = False
+        metadata_upscaled = False
 
         if ffmpeg.available:
             if any(path.suffix.lower() != ".mp4" for path in shot_paths):
@@ -496,6 +503,17 @@ class AssembleStage(Stage):
                     raise StageError(f"FFmpeg assembly failed: {exc}\n{exc.log_tail}", retryable=True) from exc
                 await ffmpeg.extract_thumbnail(final_path, thumbnail_path)
                 artifacts_paths.extend([final_path, thumbnail_path])
+                native_size = (int(scene.get("width", 0)), int(scene.get("height", 0)))
+                if ctx.settings.upscale_final_to_4k and native_size != (3840, 2160):
+                    upscaled_path = output_dir / "final_4k.mp4"
+                    try:
+                        await ffmpeg.upscale_to_4k(
+                            final_path, upscaled_path, log_path=ctx.path("logs", "ffmpeg_upscale.log")
+                        )
+                    except CommandError as exc:
+                        raise StageError(f"4K upscale failed: {exc}\n{exc.log_tail}", retryable=True) from exc
+                    artifacts_paths.append(upscaled_path)
+                    metadata_upscaled = True
                 assembled = True
 
         if not assembled:
@@ -531,6 +549,7 @@ class AssembleStage(Stage):
             "shots": len(scene.get("shots", [])),
             "wan_intro": intro_path is not None,
             "assembled_with_ffmpeg": assembled,
+            "upscaled_4k": metadata_upscaled,
             "generated_at": datetime.now(UTC).isoformat(),
         }
         music_meta_path = await ctx.ensure_local("music_meta.json", ctx.path("music_meta.json"))
@@ -563,6 +582,7 @@ class AssembleStage(Stage):
                     key=key,
                     size_bytes=path.stat().st_size,
                     content_type=content_type,
+                    sha256=sha256_file(path),
                     mock=ctx.mock,
                 )
             )

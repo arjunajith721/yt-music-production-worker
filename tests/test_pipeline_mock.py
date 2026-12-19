@@ -32,6 +32,7 @@ async def test_mock_pipeline_end_to_end(settings):
         assert {"metadata.json", "music.wav"} <= names
         assert "final.mp4" in names or "final.manifest.json" in names
         assert all(artifact.mock for artifact in record.artifacts), "mock artifacts must be marked"
+        assert all(artifact.sha256 and len(artifact.sha256) == 64 for artifact in record.artifacts)
 
         # metadata is honest about mock output
         metadata_artifact = next(a for a in record.artifacts if a.name == "metadata.json")
