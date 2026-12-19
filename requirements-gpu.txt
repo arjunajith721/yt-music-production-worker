@@ -1,0 +1,15 @@
+# Optional GPU / ML dependencies, installed only when the image (or host)
+# actually runs the heavy model stages. Model weights are NEVER downloaded
+# here: they are fetched at runtime and cached in persistent storage.
+#
+# Install with the CUDA wheel index matching your driver, e.g.:
+#   pip install -r requirements-gpu.txt --extra-index-url https://download.pytorch.org/whl/cu124
+torch>=2.3
+torchaudio>=2.3
+diffusers>=0.31
+transformers>=4.44
+accelerate>=0.33
+safetensors>=0.4
+huggingface-hub>=0.24
+soundfile>=0.12
+numpy>=1.26,<3.0

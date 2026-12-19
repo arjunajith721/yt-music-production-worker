@@ -1,0 +1,12 @@
+# Core worker API + orchestration dependencies (CPU side).
+# GPU / ML dependencies live in requirements-gpu.txt so the base image
+# stays small and no models or multi-GB wheels are pulled at build time.
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.30,<1.0
+pydantic>=2.7,<3.0
+pydantic-settings>=2.3,<3.0
+redis>=5.0,<7.0
+boto3>=1.34,<2.0
+httpx>=0.27,<1.0
+nvidia-ml-py>=12.0
+psutil>=5.9,<8.0

@@ -1,0 +1,23 @@
+[project]
+name = "yt-music-production-worker"
+version = "0.1.0"
+description = "GPU worker platform that produces 1-2 minute YouTube music videos (ACE-Step, Blender, Wan, FFmpeg)."
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+addopts = "-q"
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC", "RUF"]
+ignore = [
+    "ASYNC109", # queue API intentionally takes a timeout
+    "ASYNC240", # blocking file system setup only happens at startup
+    "UP042",    # str + Enum keeps JSON values plain strings
+]
